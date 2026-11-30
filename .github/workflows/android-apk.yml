@@ -109,7 +109,7 @@ jobs:
           if not p.exists():
               raise SystemExit("Expected android/app/build.gradle from Capacitor Android template")
           s = p.read_text()
-          build_types = re.search(r"(?m)^(s*)buildTypess*{", s)
+          build_types = re.search(r"(?m)^(\s*)buildTypes\s*\{", s)
           if not build_types:
               raise SystemExit("Could not find buildTypes block in generated Gradle file")
           indent = build_types.group(1)
@@ -124,7 +124,7 @@ jobs:
               f"{indent}}}\n"
           )
           s = s[:build_types.start()] + signing + s[build_types.start():]
-          release = re.search(r"(?m)^(s*)releases*{", s)
+          release = re.search(r"(?m)^(\s*)release\s*\{", s)
           if not release:
               raise SystemExit("Could not find release buildType block")
           release_indent = release.group(1)
