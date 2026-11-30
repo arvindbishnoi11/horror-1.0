@@ -1,4 +1,5 @@
 name: Build Android APK
+# Local debug builds remain supported via assembleDebug; CI below produces the signed release variant.
 
 on:
   push:
