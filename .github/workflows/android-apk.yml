@@ -14,10 +14,10 @@ env:
   ANDROID_BUILD_TOOLS: "36.0.0"
 
 jobs:
-  android-debug-apk:
-    name: Build The Forgotten Ward APK
+  android-apk:
+    name: Build The Forgotten Ward Android APKs
     runs-on: ubuntu-latest
-    timeout-minutes: 75
+    timeout-minutes: 90
     steps:
       - name: Checkout Android build branch and original 3D assets
         uses: actions/checkout@v4
@@ -83,20 +83,70 @@ jobs:
       - name: Sync Capacitor plugins and the local game bundle
         run: npx cap sync android
 
-      - name: Build installable debug APK
+      - name: Create temporary CI signing key for installable release variant
+        shell: bash
+        run: |
+          set -euo pipefail
+          CI_PASS="$(openssl rand -hex 24)"
+          echo "CI_KEYSTORE_PASSWORD=$CI_PASS" >> "$GITHUB_ENV"
+          echo "CI_KEY_PASSWORD=$CI_PASS" >> "$GITHUB_ENV"
+          keytool -genkeypair -noprompt \
+            -keystore "$RUNNER_TEMP/forgotten-ward-ci-release.keystore" \
+            -storepass "$CI_PASS" \
+            -keypass "$CI_PASS" \
+            -alias forgottenwardci \
+            -dname "CN=The Forgotten Ward CI,O=Android Build,C=IN" \
+            -keyalg RSA -keysize 2048 -validity 10000
+          echo "CI_KEYSTORE_PATH=$RUNNER_TEMP/forgotten-ward-ci-release.keystore" >> "$GITHUB_ENV"
+
+      - name: Configure release APK signing
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+          p = Path("android/app/build.gradle")
+          if not p.exists():
+              raise SystemExit("Expected android/app/build.gradle from Capacitor Android template")
+          s = p.read_text()
+          build_types = re.search(r"(?m)^(s*)buildTypess*{", s)
+          if not build_types:
+              raise SystemExit("Could not find buildTypes block in generated Gradle file")
+          indent = build_types.group(1)
+          signing = (
+              f"{indent}signingConfigs {{\n"
+              f"{indent}    ciRelease {{\n"
+              f"{indent}        storeFile file(System.getenv('CI_KEYSTORE_PATH'))\n"
+              f"{indent}        storePassword System.getenv('CI_KEYSTORE_PASSWORD')\n"
+              f"{indent}        keyAlias 'forgottenwardci'\n"
+              f"{indent}        keyPassword System.getenv('CI_KEY_PASSWORD')\n"
+              f"{indent}    }}\n"
+              f"{indent}}}\n"
+          )
+          s = s[:build_types.start()] + signing + s[build_types.start():]
+          release = re.search(r"(?m)^(s*)releases*{", s)
+          if not release:
+              raise SystemExit("Could not find release buildType block")
+          release_indent = release.group(1)
+          s = s[:release.end()] + f"\n{release_indent}    signingConfig signingConfigs.ciRelease" + s[release.end():]
+          p.write_text(s)
+          print("Release buildType configured with a one-run CI signing key.")
+          PY
+
+      - name: Build installable signed release APK
         shell: bash
         run: |
           cd android
           chmod +x gradlew
-          ./gradlew --no-daemon --stacktrace assembleDebug
+          ./gradlew --no-daemon --stacktrace assembleRelease
 
-      - name: Verify APK exists
-        run: test -s android/app/build/outputs/apk/debug/app-debug.apk
+      - name: Verify release APK exists
+        run: test -s android/app/build/outputs/apk/release/app-release.apk
 
-      - name: Upload installable APK artifact
+      - name: Upload release APK artifact
         uses: actions/upload-artifact@v4
         with:
-          name: The-Forgotten-Ward-Android-APK
-          path: android/app/build/outputs/apk/debug/app-debug.apk
+          name: The-Forgotten-Ward-Android-Release-APK
+          path: android/app/build/outputs/apk/release/app-release.apk
           if-no-files-found: error
           retention-days: 30
