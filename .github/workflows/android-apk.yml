@@ -1,0 +1,95 @@
+name: Build Android APK
+
+on:
+  push:
+    branches:
+      - android-build
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  ANDROID_COMPILE_SDK: "36"
+  ANDROID_BUILD_TOOLS: "36.0.0"
+
+jobs:
+  android-debug-apk:
+    name: Build The Forgotten Ward APK
+    runs-on: ubuntu-latest
+    timeout-minutes: 75
+    steps:
+      - name: Checkout Android build branch and original 3D assets
+        uses: actions/checkout@v4
+
+      - name: Restore compressed application source
+        shell: bash
+        run: |
+          set -euo pipefail
+          cat .github/source-parts/part-*.b64 | base64 --decode > "$RUNNER_TEMP/forgotten-ward-source.tar.xz"
+          tar -xJf "$RUNNER_TEMP/forgotten-ward-source.tar.xz" -C "$GITHUB_WORKSPACE"
+          cat .github/docs-parts/docs.tar.xz.b64 | base64 --decode > "$RUNNER_TEMP/forgotten-ward-docs.tar.xz"
+          tar -xJf "$RUNNER_TEMP/forgotten-ward-docs.tar.xz" -C "$GITHUB_WORKSPACE"
+          test -s package.json
+          test -s src/main.js
+          test -s scripts/download-assets.mjs
+          test -s documentation/ANDROID_BUILD.md
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22.16.0"
+
+      - name: Set up Java 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install Android platform and build tools
+        shell: bash
+        run: |
+          yes | sdkmanager --licenses >/dev/null || true
+          sdkmanager "platform-tools" "platforms;${ANDROID_COMPILE_SDK}" "build-tools;${ANDROID_BUILD_TOOLS}"
+
+      - name: Install JavaScript dependencies
+        run: npm install --no-audit --no-fund
+
+      - name: Download real GLB models from the original repository
+        run: npm run assets:download
+
+      - name: Run project and level tests
+        run: npm test
+
+      - name: Build the optimized HTML5 game bundle
+        run: npm run build
+
+      - name: Generate the native Android project
+        run: npx cap add android
+
+      - name: Apply landscape and immersive Android configuration
+        run: npm run android:configure
+
+      - name: Sync local web bundle and Capacitor plugins
+        run: npx cap sync android
+
+      - name: Build installable debug APK
+        shell: bash
+        run: |
+          cd android
+          chmod +x gradlew
+          ./gradlew --no-daemon --stacktrace assembleDebug
+
+      - name: Verify APK exists
+        run: test -s android/app/build/outputs/apk/debug/app-debug.apk
+
+      - name: Upload installable APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: The-Forgotten-Ward-Android-APK
+          path: android/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+          retention-days: 30
