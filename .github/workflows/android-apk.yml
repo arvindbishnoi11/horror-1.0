@@ -191,6 +191,14 @@ jobs:
               "for(let i=0;i<50;i++){const p=new THREE.Mesh(new THREE.SphereGeometry(.025,4,4)",
               "for(let i=0;i<(isTouch?16:50);i++){const p=new THREE.Mesh(new THREE.SphereGeometry(.025,4,4)"
           )
+          # Service worker must be disabled in the native Capacitor WebView.
+          source = source.replace(
+              'if ("serviceWorker" in navigator && location.protocol !== "file:")',
+              'if (!Capacitor.isNativePlatform() && "serviceWorker" in navigator && location.protocol !== "file:")'
+          )
+          if 'if (!Capacitor.isNativePlatform()' not in source:
+              raise SystemExit("Native WebView service worker guard was not applied.")
+
           path.write_text(source)
 
           html_path = Path("index.html")
