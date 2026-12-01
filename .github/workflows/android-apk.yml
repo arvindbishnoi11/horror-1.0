@@ -50,7 +50,7 @@ jobs:
           source = path.read_text()
 
           start = source.index("function initRenderer(){")
-          end = source.index("\\nfunction onResize()", start)
+          end = source.index("\nfunction onResize()", start)
           renderer = r'''function initRenderer(){
             const canvas = $("game-canvas");
             const options = [
@@ -125,7 +125,7 @@ jobs:
           source = source[:start] + renderer + source[end:]
 
           old_boot = source.index("async function boot(){")
-          end_boot = source.index("\\nwindow.addEventListener('beforeunload'", old_boot)
+          end_boot = source.index("\nwindow.addEventListener('beforeunload'", old_boot)
           failure_and_boot = r'''function showStartupFailure(error){
             const message = String(error?.message || error || "Unknown startup error");
             console.error("[boot] The Forgotten Ward could not start:", error);
